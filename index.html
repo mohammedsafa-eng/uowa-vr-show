@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UOWA VR Show</title>
+  <meta name="claude:search" content="A guided virtual-reality show for official university delegations on Meta Quest 2. The operator types the delegation name, picks Arabic or English and starts the show; guests see a navy and gold virtual hall with the university logo and a welcome message. Stages advance on a timer.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/show.css">
+  <!-- three.js 0.160.0 is served from the local vendor folder (no CDN) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <!-- Operator panel: full start screen before the show, compact bar during the show.
+       Every visible word is filled in from config.json (data-ui keys). -->
+  <section id="operator" class="menu">
+    <header class="op-head">
+      <h1 data-ui="title"></h1>
+      <div id="status" class="status"></div>
+    </header>
+
+    <div class="op-body">
+      <div class="fields">
+        <label>
+          <span data-ui="delegationLabel"></span>
+          <input id="delegationName" type="text" autocomplete="off" maxlength="60">
+        </label>
+        <label>
+          <span data-ui="languageLabel"></span>
+          <select id="language">
+            <option value="ar" data-ui="langArabic"></option>
+            <option value="en" data-ui="langEnglish"></option>
+          </select>
+        </label>
+        <label>
+          <span data-ui="postureLabel"></span>
+          <select id="posture">
+            <option value="standing" data-ui="standing"></option>
+            <option value="seated" data-ui="seated"></option>
+          </select>
+        </label>
+      </div>
+
+      <div class="buttons">
+        <button id="btnStart" class="primary" type="button" data-ui="start"></button>
+        <button id="btnPrev" type="button" data-ui="previous"></button>
+        <button id="btnNext" type="button" data-ui="next"></button>
+        <button id="btnRestart" type="button" data-ui="restart"></button>
+        <button id="btnExplore" type="button" data-ui="explore"></button>
+      </div>
+
+      <button id="btnDefaults" class="link" type="button" data-ui="resetDefaults"></button>
+      <p class="help" data-ui="controllerHelp"></p>
+      <p id="message" class="message" hidden></p>
+      <p class="disclaimer" id="disclaimer"></p>
+      <p class="attribution" id="attribution"></p>
+    </div>
+
+    <button id="btnMenu" class="menu-toggle" type="button" data-ui="menu"></button>
+  </section>
+
+  <noscript>JavaScript is required.</noscript>
+</body>
+</html>

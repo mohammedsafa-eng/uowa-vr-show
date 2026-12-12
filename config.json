@@ -1,0 +1,226 @@
+{
+  "_readme": "All editable show content lives here. Edit text only between the quotes. Keys starting with _ are notes, not shown on screen. {delegationName} is replaced by the name typed on the start screen.",
+
+  "delegationName": "Demo",
+  "language": "ar",
+  "posture": "standing",
+  "_postureNote": "standing or seated. Seated guests see all show content lowered by seatedOffset metres.",
+  "seatedOffset": 0.4,
+
+  "university": {
+    "name": { "ar": "جامعة وارث الأنبياء", "en": "Warith Al-Anbiyaa University" },
+    "logo": "assets/images/logo.png",
+    "colors": { "navy": "#0d244e", "gold": "#ffc200" }
+  },
+
+  "model": {
+    "_readme": "The anatomy model used by explore.html (and later by Stage 2). To replace it: put the new file at exactly this path with exactly this name, then open tools/check.html. Inside the GLB, each top-level node name must start with its layer name and two underscores, e.g. skin__body, bones__skull.",
+    "file": "assets/models/model_data.js",
+    "layers": ["skin", "bones", "organs"],
+    "layerNames": {
+      "skin": { "ar": "الجلد", "en": "Skin" },
+      "muscles": { "ar": "العضلات", "en": "Muscles" },
+      "bones": { "ar": "العظام", "en": "Bones" },
+      "organs": { "ar": "الأعضاء", "en": "Organs" }
+    },
+    "_layersNote": "Layers the current model has. Stage 2 needs skin, muscles, bones, organs (muscles is not in the current model).",
+    "maxTriangles": 250000
+  },
+
+  "stages": [
+    { "id": "welcome", "duration": 7, "title": { "ar": "الترحيب", "en": "Welcome" } },
+    { "id": "body",    "duration": 45, "title": { "ar": "الجسم كاملاً", "en": "Full body" },
+      "_readme": "Stage 2. The body stands on the floor in front of the guest. Reaching toward it (or clicking it on a computer) removes the outer layer. Layers missing from the model are skipped.",
+      "peelOrder": ["skin", "muscles", "bones", "organs"],
+      "bodyHeight": 1.7,
+      "_bodyHeightNote": "Display height in metres (life-size). The whole model is scaled to this height.",
+      "distance": 0.75,
+      "_distanceNote": "Metres from the guest to the body: close enough to reach.",
+      "reachMargin": 0.15,
+      "autoPeelSeconds": 12,
+      "_autoPeelNote": "If nobody reaches for this many seconds, the next layer is removed by itself so the show keeps moving. 0 = never.",
+      "texts": {
+        "reach": { "ar": "مدّ يدك نحو الجسم لكشف الطبقة التالية", "en": "Reach toward the body to reveal the next layer" },
+        "modelMissing": { "ar": "النموذج التشريحي غير موجود — افتح tools/check.html", "en": "The anatomy model is missing — open tools/check.html" }
+      }
+    },
+    { "id": "heart",   "duration": 60, "title": { "ar": "داخل القلب", "en": "Inside the heart" },
+      "_readme": "Stage 3. The heart appears small, then grows to room size around the guest. Beating and valve motion are STYLIZED (not real anatomy).",
+      "heartPart": "heart",
+      "_heartPartNote": "The part of the organs layer whose name contains this word. If none is found, a stylized shape is used instead.",
+      "growAt": 3,
+      "growSeconds": 4,
+      "roomSize": 7,
+      "beatSeconds": 1.0,
+      "_beatNote": "Length of one stylized beat in seconds (display only, not a medical value).",
+      "captions": [
+        { "at": 0,  "ar": "القلب", "en": "The heart" },
+        { "at": 7,  "ar": "داخل القلب", "en": "Inside the heart" },
+        { "at": 25, "ar": "نبض القلب — تمثيل مبسّط", "en": "The heartbeat — stylized" },
+        { "at": 42, "ar": "حركة الصمّام — تمثيل مبسّط", "en": "Valve motion — stylized" }
+      ],
+      "_captionsTodo": "TODO: draft labels taken only from the show plan (no medical facts added). To be approved or replaced by the owner."
+    },
+    { "id": "drug",    "duration": 60, "title": { "ar": "رحلة الدواء", "en": "Drug journey" },
+      "_readme": "Stage 4. A stylized paracetamol tablet travels through the body along the waypoints, in order. Captions follow the show plan exactly.",
+      "showLayers": ["skin", "organs"],
+      "skinOpacity": 0.18,
+      "bodyHeight": 1.7,
+      "distance": 1.3,
+      "travelSeconds": 2.5,
+      "intro": { "ar": "رحلة قرص باراسيتامول — تمثيل مبسّط", "en": "A paracetamol tablet's journey — stylized" },
+      "waypoints": [
+        { "id": "mouth",          "point": [0.0, 0.40, 0.07],    "ar": "الفم", "en": "Mouth" },
+        { "id": "stomach",        "point": [0.05, 0.185, 0.045], "ar": "المعدة", "en": "Stomach" },
+        { "id": "smallIntestine", "point": [0.0, 0.08, 0.06],    "ar": "الأمعاء الدقيقة — الامتصاص", "en": "Small intestine — absorption" },
+        { "id": "liver",          "point": [-0.06, 0.185, 0.04], "ar": "الكبد — الأيض", "en": "Liver — metabolism" },
+        { "id": "bloodstream",    "point": [0.02, 0.26, 0.045],  "ar": "مجرى الدم", "en": "Bloodstream" },
+        { "id": "brain",          "point": [0.0, 0.48, -0.01],   "ar": "الدماغ — الموقع الرئيسي لتأثيره على الألم والحرارة", "en": "Brain — main site of action for pain and fever" }
+      ],
+      "_pointsNote": "Points are in the model's own coordinates, copied from the label points of explore.html (stomach, liver, intestines, heart for the bloodstream, brain). The mouth point is an estimate just in front of the skull label: adjust if needed.",
+      "_textsTodo": "TODO: English follows the show plan word for word; the Arabic is a translation of it. To be approved by the owner."
+    },
+    { "id": "closing", "duration": 30, "title": { "ar": "الختام", "en": "Closing" },
+      "_readme": "Stage 5. The whole body returns, then the colleges and achievements appear, with the thank-you message and the BodyParts3D attribution.",
+      "bodyHeight": 1.3,
+      "distance": 2.6,
+      "collegesAt": 3,
+      "achievementsAt": 8,
+      "texts": {
+        "colleges": { "ar": "كليات الجامعة", "en": "University colleges" },
+        "achievements": { "ar": "إنجازات الجامعة", "en": "University achievements" }
+      }
+    }
+  ],
+
+  "texts": {
+    "welcome": {
+      "ar": "أهلاً وسهلاً بوفد {delegationName}",
+      "en": "Welcome, {delegationName} delegation"
+    },
+    "welcomeMessage": {
+      "_comment": "Shown under the welcome line in Stage 1. A new line inside the text is written as \\n. Leave empty to hide.",
+      "_todo": "TODO: official English wording not given yet. Put it in en.",
+      "ar": "تتشرّف جامعة وارث الأنبياء (عليه السلام) بالترحيب بضيوفها الكرام، وتسعد بزيارتكم وحضوركم.\nأهلاً وسهلاً بكم، ونتمنى لكم وقتاً طيباً بيننا.",
+      "en": ""
+    },
+    "thankYou": {
+      "_todo": "TODO: DRAFT wording, not approved by the university. Replace with the official thank-you text before Stage 5.",
+      "ar": "شكراً لزيارتكم — وفد {delegationName}",
+      "en": "Thank you for your visit — {delegationName} delegation"
+    },
+    "stageNotBuilt": {
+      "ar": "هذه المرحلة لم تُبنَ بعد",
+      "en": "This stage is not built yet"
+    },
+    "attribution": "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International",
+    "disclaimer": {
+      "ar": "عرض توضيحي مبسط — غير مخصص للتعليم الطبي",
+      "en": "Simplified demonstration — not for medical teaching"
+    }
+  },
+
+  "colleges": [
+    { "ar": "كلية الطب", "en": "College of Medicine" },
+    { "ar": "كلية طب الاسنان", "en": "College of Dentistry" },
+    { "ar": "كلية الصيدلة", "en": "College of Pharmacy" },
+    { "ar": "كلية الهندسة", "en": "College of Engineering" },
+    { "ar": "كلية التمريض", "en": "College of Nursing" },
+    { "ar": "كلية القانون والعلوم السياسية", "en": "College of Law and Political Science" },
+    { "ar": "كلية التقنيات الحديثة", "en": "College of Advanced Technologies" },
+    { "ar": "كلية العلوم", "en": "College of Science" },
+    { "ar": "كلية علوم الحاسوب و تكنولوجيا المعلومات", "en": "College of Computer Science and Information Technology" },
+    { "ar": "كلية الاعلام", "en": "College of Media" },
+    { "ar": "كلية الادارة والاقتصاد", "en": "College of Administration and Economics" },
+    { "ar": "كلية العلوم الاسلامية", "en": "College of Islamic Sciences" }
+  ],
+
+  "achievements": [
+    {
+      "ar": "جامعة وارث الأنبياء الاولى في العراق تدخل تصنيف شنغهاي",
+      "en": "The First University in Iraq Enters the Shanghai Ranking",
+      "detail": "ShanghaiRanking Global Ranking of Academic Subjects 2026, Energy Science & Engineering, 301–400"
+    },
+    {
+      "ar": "الأولى عراقياً بين الجامعات الأهلية والثانية على مستوى الجامعات العراقية في تصنيف التايمز العربي 2027",
+      "en": "UOWA Ranks 1st Among Iraqi Private Universities and 2nd Among Iraqi Universities in the 2027 Times Arab Rankings",
+      "detail": "101–125 among 269 universities from 17 Arab countries"
+    },
+    {
+      "ar": "كلية القانون تحصل على الاعتماد البرامجي ضمن ست كليات من بين 96 كلية في العراق",
+      "en": "College of Law Secures Programme Accreditation, Among Six of 96 Iraqi Colleges"
+    },
+    {
+      "ar": "الاعتماد المؤسسي الدولي من ASIC بدرجة امتياز",
+      "en": "Institutional Accreditation (ASIC) with Premier Status"
+    },
+    {
+      "ar": "حاضرة في التصنيفات الدولية",
+      "en": "Present in international rankings",
+      "names": ["Shanghai Ranking", "QS World University Rankings", "THE World University Rankings", "THE Impact Rankings", "URAP", "Webometrics", "UI GreenMetric", "RUR", "Scimago", "AD Scientific Index", "IRU"]
+    }
+  ],
+
+  "ui": {
+    "ar": {
+      "title": "عرض الواقع الافتراضي للوفود",
+      "delegationLabel": "اسم الوفد",
+      "languageLabel": "لغة العرض",
+      "postureLabel": "وضعية الضيف",
+      "standing": "واقف",
+      "seated": "جالس",
+      "resetDefaults": "استعادة الإعدادات الافتراضية",
+      "start": "ابدأ العرض",
+      "restart": "إعادة من البداية",
+      "next": "المرحلة التالية",
+      "previous": "المرحلة السابقة",
+      "explore": "الاستكشاف الحر",
+      "menu": "القائمة",
+      "stage": "المرحلة",
+      "of": "من",
+      "remaining": "ثانية متبقية",
+      "finished": "انتهى العرض",
+      "controllerHelp": "داخل النظارة: الزر A = التالي، الزر B = السابق، ضغطة مطوّلة (ثانيتان) على A أو B = إعادة من البداية",
+      "exploreMissing": "ملف الاستكشاف الحر (explore.html) غير موجود بعد. ضع ملف index.html القديم في المجلد باسم explore.html.",
+      "logoMissing": "الشعار غير موجود: assets/images/logo.png — يُعرض نص بديل",
+      "modelMissing": "النموذج التشريحي غير موجود: assets/models/model_data.js — المراحل 2 و4 و5 ستظهر بدون الجسم. افتح tools/check.html",
+      "vrEnter": "دخول الواقع الافتراضي",
+      "vrExit": "خروج من الواقع الافتراضي",
+      "vrNotSupported": "الواقع الافتراضي غير متاح هنا",
+      "vrNeedsHttps": "الواقع الافتراضي يحتاج HTTPS",
+      "vrNotAvailable": "المتصفح لا يدعم الواقع الافتراضي",
+      "langArabic": "العربية",
+      "langEnglish": "English"
+    },
+    "en": {
+      "title": "Delegation VR Show",
+      "delegationLabel": "Delegation name",
+      "languageLabel": "Show language",
+      "postureLabel": "Guest position",
+      "standing": "Standing",
+      "seated": "Seated",
+      "resetDefaults": "Restore defaults",
+      "start": "Start show",
+      "restart": "Restart",
+      "next": "Next stage",
+      "previous": "Previous stage",
+      "explore": "Free explore",
+      "menu": "Menu",
+      "stage": "Stage",
+      "of": "of",
+      "remaining": "s left",
+      "finished": "Show finished",
+      "controllerHelp": "In the headset: A = next, B = previous, long press (2 s) on A or B = restart",
+      "exploreMissing": "The free-explore file (explore.html) is not there yet. Put the old index.html in the folder renamed to explore.html.",
+      "logoMissing": "Logo not found (assets/images/logo.png) — showing a text placeholder",
+      "modelMissing": "Anatomy model not found (assets/models/model_data.js) — stages 2, 4 and 5 will show without the body. Open tools/check.html",
+      "vrEnter": "ENTER VR",
+      "vrExit": "EXIT VR",
+      "vrNotSupported": "VR NOT SUPPORTED",
+      "vrNeedsHttps": "WEBXR NEEDS HTTPS",
+      "vrNotAvailable": "WEBXR NOT AVAILABLE",
+      "langArabic": "العربية",
+      "langEnglish": "English"
+    }
+  }
+}

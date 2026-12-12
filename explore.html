@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تجربة التشريح بالواقع الافتراضي — جامعة وارث الأنبياء</title>
+<meta name="claude:search" content="تجربة تشريح بالواقع الافتراضي لنظارة Meta Quest 2 بنماذج من BodyParts3D">
+<style>
+  :root{--navy:#0d244e;--amber:#ffc200;--ink:#101123;--text:#f4f6fb}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--ink);color:var(--text);font-family:Cairo,Tahoma,"Segoe UI",sans-serif;overflow:hidden}
+  #bar{position:fixed;inset:0 0 auto 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;background:rgba(13,36,78,.92);z-index:5}
+  #bar h1{font-size:15px;margin:0 6px 0 auto;font-weight:700}
+  #bar button{min-height:44px;padding:0 14px;border-radius:12px;border:2px solid var(--amber);background:transparent;color:var(--text);font:inherit;font-size:14px;cursor:pointer}
+  #bar button[aria-pressed="true"]{background:var(--amber);color:#1a1a1a;font-weight:700}
+  #bar button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+  #note{position:fixed;inset:auto 0 0 0;padding:8px 12px;background:rgba(16,17,35,.85);font-size:11px;line-height:1.4;text-align:center;z-index:5}
+  #vrslot{margin-inline-start:auto}
+  #vrslot button{position:static !important;display:inline-block;min-height:44px;border-radius:12px !important;padding:0 14px !important;background:var(--amber) !important;color:#1a1a1a !important;border:0 !important;font:700 14px Cairo,Tahoma,sans-serif !important;width:auto !important}
+  #msg{position:fixed;inset:50% 0 auto 0;text-align:center;transform:translateY(-50%);font-size:15px;z-index:4;pointer-events:none}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"./vendor/three/build/three.module.js",
+  "three/addons/":"./vendor/three/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="bar" role="toolbar" aria-label="أدوات العرض">
+  <h1 id="title"></h1>
+  <button id="b-skin" aria-pressed="true"></button>
+  <button id="b-bones" aria-pressed="true"></button>
+  <button id="b-organs" aria-pressed="true"></button>
+  <button id="b-labels" aria-pressed="true"></button>
+  <button id="b-lang"></button>
+  <button id="b-recenter"></button>
+  <span id="vrslot"></span>
+</div>
+<div id="msg">جارٍ التحميل…</div>
+<div id="note"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+/* ================= النصوص (كلها هنا ليسهل تعديلها) ================= */
+const T = {
+  ar: {
+    title: 'التشريح بالواقع الافتراضي (نموذج تجريبي)',
+    skin: 'الجلد', bones: 'العظام', organs: 'الأعضاء', labels: 'التسميات', lang: 'English', recenter: 'إرجاع العرض أمامي',
+    note: 'تجربة تقنية: النماذج مخففة من BodyParts3D وتنقصها أجزاء (الساعدان والقدمان والأوعية…). غير مراجعة طبياً ولا تُستعمل للتعليم الطبي. BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International',
+    nowebxr: 'هذا المتصفح لا يدعم الواقع الافتراضي. العرض ثلاثي الأبعاد يعمل بالفأرة أو اللمس.'
+  },
+  en: {
+    title: 'VR Anatomy (technical prototype)',
+    skin: 'Skin', bones: 'Bones', organs: 'Organs', labels: 'Labels', lang: 'العربية', recenter: 'Recenter view',
+    note: 'Technical test: decimated BodyParts3D models, with missing parts (forearms, feet, vessels…). Not medically reviewed; not for medical teaching. BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International',
+    nowebxr: 'This browser does not support VR. The 3D view works with mouse or touch.'
+  }
+};
+/* أسماء الأجزاء: [ar, en] */
+const NAMES = {
+  skull: ['الجمجمة', 'Skull'], spine: ['العمود الفقري', 'Spine'], ribs: ['القفص الصدري', 'Rib cage'],
+  pelvis: ['الحوض', 'Pelvis'], femur: ['عظم الفخذ', 'Femur'], humerus: ['عظم العضد', 'Humerus'],
+  brain: ['الدماغ', 'Brain'], lungs: ['الرئتان', 'Lungs'], heart: ['القلب', 'Heart'],
+  liver: ['الكبد', 'Liver'], stomach: ['المعدة', 'Stomach'], kidney: ['الكلية', 'Kidney'],
+  intestine: ['الأمعاء', 'Intestines']
+};
+
+const $ = id => document.getElementById(id);
+let lang = 'ar';
+const layers = { skin: true, bones: true, organs: true, labels: true };
+const groups = {};   // اسم الطبقة -> THREE.Group
+
+/* ================= المشهد ================= */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101123);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 50);
+camera.position.set(0, 1.25, 0.7);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x223355, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(1, 3, 2);
+scene.add(sun);
+const grid = new THREE.GridHelper(6, 12, 0x2a3f6f, 0x1b2a4d);
+scene.add(grid);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.05, -1.3);
+controls.enableDamping = true;
+controls.update();
+
+/* ================= المسرح: كل العرض داخل مجموعة واحدة يمكن نقلها ================= */
+const STAGE_HOME = new THREE.Vector3(0, 0, -1.3);
+const stage = new THREE.Group();
+stage.position.copy(STAGE_HOME);
+scene.add(stage);
+
+const model = new THREE.Group();          // يدور ويكبر
+model.position.set(0, 1.05, 0);
+stage.add(model);
+['skin', 'bones', 'organs'].forEach(k => { groups[k] = new THREE.Group(); model.add(groups[k]); });
+groups.labels = new THREE.Group();        // لا يدور مع المجسم، فتبقى التسميات مقروءة
+groups.labels.position.copy(model.position);
+stage.add(groups.labels);
+
+import('./assets/models/model_data.js').then(m => {
+  const bin = Uint8Array.from(atob(m.default), c => c.charCodeAt(0)).buffer;
+  new GLTFLoader().parse(bin, '', gltf => {
+    [...gltf.scene.children].forEach(node => {
+      const layer = node.name.split('__')[0];
+      if (!groups[layer]) return;
+      if (layer === 'skin') node.traverse(o => { if (o.isMesh) { o.material.depthWrite = false; o.renderOrder = 5; } });
+      groups[layer].add(node);
+    });
+    $('msg').style.display = 'none';
+  }, fail);
+}).catch(fail);
+function fail() {
+  $('msg').style.display = 'block';
+  $('msg').textContent = lang === 'ar' ? 'تعذّر تحميل المجسم.' : 'Could not load the model.';
+}
+
+/* ================= التسميات ================= */
+function textTexture(lines, w, h, bg, fg, fontPx) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = bg;
+  const r = 22;
+  g.beginPath();
+  g.moveTo(r, 0); g.lineTo(w - r, 0); g.quadraticCurveTo(w, 0, w, r);
+  g.lineTo(w, h - r); g.quadraticCurveTo(w, h, w - r, h); g.lineTo(r, h);
+  g.quadraticCurveTo(0, h, 0, h - r); g.lineTo(0, r); g.quadraticCurveTo(0, 0, r, 0);
+  g.closePath(); g.fill();
+  g.fillStyle = fg;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const step = h / (lines.length + 1);
+  lines.forEach((t, i) => {
+    g.font = `700 ${fontPx}px Cairo, Tahoma, "Segoe UI", sans-serif`;
+    g.fillText(t, w / 2, step * (i + 1));
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function labelLines(key) { return lang === 'ar' ? [NAMES[key][0], NAMES[key][1]] : [NAMES[key][1], NAMES[key][0]]; }
+
+/* [المفتاح, الطبقة, نقطة على سطح الجزء x,y,z] — الإحداثيات بالمتر داخل المجسم */
+const LABELS = [
+  ['skull', 'bones', 0.03, 0.42, 0.055], ['spine', 'bones', 0.0, 0.15, -0.065],
+  ['ribs', 'bones', 0.11, 0.24, 0.02], ['pelvis', 'bones', 0.08, 0.05, 0.0],
+  ['femur', 'bones', 0.055, -0.13, 0.0], ['humerus', 'bones', 0.115, 0.25, -0.015],
+  ['brain', 'organs', 0.0, 0.48, -0.01], ['lungs', 'organs', -0.07, 0.25, 0.0],
+  ['heart', 'organs', 0.02, 0.26, 0.045], ['liver', 'organs', -0.06, 0.185, 0.04],
+  ['stomach', 'organs', 0.05, 0.185, 0.045], ['kidney', 'organs', -0.045, 0.135, -0.03],
+  ['intestine', 'organs', 0.0, 0.08, 0.06]
+];
+const labelSprites = [];
+LABELS.forEach(([key, layer, x, y, z]) => {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(labelLines(key), 360, 120, 'rgba(13,36,78,.92)', '#ffffff', 40), depthTest: false, transparent: true }));
+  sp.scale.set(0.2, 0.067, 1);
+  sp.renderOrder = 10;
+  groups.labels.add(sp);
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  const line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xffc200, depthTest: false, transparent: true }));
+  line.renderOrder = 9;
+  line.frustumCulled = false;
+  groups.labels.add(line);
+  labelSprites.push({ sprite: sp, line, layer, key, anchor: new THREE.Vector3(x, y, z) });
+});
+
+/* ترتيب التسميات في عمودين بلا تداخل، يُعاد في كل إطار لأن المجسم قد يدور */
+const GAP = 0.08, TOP = 0.52, BOTTOM = -0.5;
+const tmpV = new THREE.Vector3(), invLabels = new THREE.Matrix4();
+function layoutLabels() {
+  model.updateMatrixWorld();
+  groups.labels.updateMatrixWorld();
+  invLabels.copy(groups.labels.matrixWorld).invert();
+  const s = model.scale.x;
+  const sides = { '1': [], '-1': [] };
+  labelSprites.forEach(o => {
+    const on = layers.labels && layers[o.layer];
+    o.sprite.visible = o.line.visible = on;
+    if (!on) return;
+    o.p = tmpV.copy(o.anchor).applyMatrix4(model.matrixWorld).applyMatrix4(invLabels).clone();
+    sides[o.p.x >= 0 ? '1' : '-1'].push(o);
+  });
+  for (const side of [1, -1]) {
+    const list = sides[String(side)].sort((u, v) => v.p.y - u.p.y);
+    let y = Infinity;
+    const top = TOP * s, bottom = BOTTOM * s;
+    list.forEach(o => { y = Math.min(o.p.y, top, y - GAP); o.y = y; });
+    const over = list.length ? bottom - list[list.length - 1].y : 0;
+    if (over > 0) list.forEach(o => { o.y += over; });
+    const x = side * (0.2 * s + 0.13);
+    list.forEach(o => {
+      o.sprite.position.set(x, o.y, 0.02);
+      const a = o.line.geometry.attributes.position;
+      a.setXYZ(0, o.p.x, o.p.y, o.p.z);
+      a.setXYZ(1, x - side * 0.1, o.y, 0.02);
+      a.needsUpdate = true;
+    });
+  }
+}
+function refreshLabels() {
+  labelSprites.forEach(o => {
+    o.sprite.material.map.dispose();
+    o.sprite.material.map = textTexture(labelLines(o.key), 360, 120, 'rgba(13,36,78,.92)', '#ffffff', 40);
+    o.sprite.material.needsUpdate = true;
+  });
+}
+function applyVisibility() {
+  groups.skin.visible = layers.skin;
+  groups.bones.visible = layers.bones;
+  groups.organs.visible = layers.organs;
+  groups.labels.visible = layers.labels;
+}
+
+/* ================= لوحة الأزرار داخل المشهد (تعمل باللمس وبيد النظارة) ================= */
+const panel = new THREE.Group();
+panel.position.set(-0.62, 1.2, 0.45);
+panel.rotation.y = 0.45;
+stage.add(panel);
+const vrButtons = [];
+const KEYS = ['skin', 'bones', 'organs', 'labels', 'lang', 'recenter'];
+KEYS.forEach((k, i) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.075), new THREE.MeshBasicMaterial({ transparent: true }));
+  m.position.set(0, 0.24 - i * 0.09, 0);
+  m.userData.key = k;
+  panel.add(m);
+  vrButtons.push(m);
+});
+const noteMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.11), new THREE.MeshBasicMaterial({ transparent: true }));
+noteMesh.position.set(0.12, -0.36, 0);
+panel.add(noteMesh);
+const hintMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.11), new THREE.MeshBasicMaterial({ transparent: true }));
+hintMesh.position.set(0.12, -0.48, 0);
+panel.add(hintMesh);
+
+function paintVrButtons() {
+  vrButtons.forEach(m => {
+    const k = m.userData.key;
+    const action = k === 'lang' || k === 'recenter';
+    const on = action ? false : layers[k];
+    const bg = action ? '#ffffff' : (on ? '#ffc200' : '#1b2a4d');
+    const fg = action ? '#0d244e' : (on ? '#1a1a1a' : '#ffffff');
+    if (m.material.map) m.material.map.dispose();
+    m.material.map = textTexture([T[lang][k]], 300, 86, bg, fg, 40);
+    m.material.needsUpdate = true;
+  });
+  if (noteMesh.material.map) noteMesh.material.map.dispose();
+  noteMesh.material.map = textTexture(lang === 'ar' ? ['تجربة تقنية مخففة', 'غير مراجعة طبياً'] : ['Technical test, decimated', 'Not medically reviewed'], 520, 120, 'rgba(16,17,35,.9)', '#ffffff', 34);
+  noteMesh.material.needsUpdate = true;
+  if (hintMesh.material.map) hintMesh.material.map.dispose();
+  hintMesh.material.map = textTexture(lang === 'ar' ? ['زر القبضة: امسك العرض وحرّكه', 'العصا اليمنى تدوير، اليسرى تكبير'] : ['Grip: grab and move the view', 'Right stick rotate, left stick zoom'], 520, 120, 'rgba(16,17,35,.9)', '#ffc200', 30);
+  hintMesh.material.needsUpdate = true;
+}
+
+/* ================= الواجهة العادية ================= */
+function paintDom() {
+  const t = T[lang];
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  $('title').textContent = t.title;
+  ['skin', 'bones', 'organs', 'labels'].forEach(k => {
+    const b = $('b-' + k);
+    b.textContent = t[k];
+    b.setAttribute('aria-pressed', String(layers[k]));
+  });
+  $('b-lang').textContent = t.lang;
+  $('b-recenter').textContent = t.recenter;
+  $('note').textContent = t.note;
+}
+function refreshAll() { paintDom(); paintVrButtons(); applyVisibility(); }
+function toggle(k) {
+  if (k === 'lang') { lang = lang === 'ar' ? 'en' : 'ar'; refreshLabels(); }
+  else if (k === 'recenter') { recenter(); return; }
+  else layers[k] = !layers[k];
+  refreshAll();
+}
+['skin', 'bones', 'organs', 'labels', 'lang', 'recenter'].forEach(k => $('b-' + k).addEventListener('click', () => toggle(k)));
+
+/* إعادة العرض أمامك: في النظارة يوضع أمام نظرك وبارتفاع مناسب، وفي الهاتف يعود لوضعه الأول */
+function recenter() {
+  if (renderer.xr.isPresenting) {
+    const cam = renderer.xr.getCamera();
+    const pos = new THREE.Vector3(), dir = new THREE.Vector3();
+    cam.getWorldPosition(pos);
+    cam.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+    dir.normalize();
+    stage.position.set(pos.x + dir.x * 1.3, 0, pos.z + dir.z * 1.3);
+    stage.rotation.set(0, Math.atan2(-dir.x, -dir.z), 0);
+    const h = THREE.MathUtils.clamp(pos.y - 0.45, 0.7, 1.3);
+    model.position.y = groups.labels.position.y = h;
+    panel.position.y = h + 0.15;
+  } else {
+    stage.position.copy(STAGE_HOME);
+    stage.rotation.set(0, 0, 0);
+    model.position.y = groups.labels.position.y = 1.05;
+    panel.position.y = 1.2;
+    model.rotation.set(0, 0, 0);
+    model.scale.setScalar(1);
+    camera.position.set(0, 1.25, 0.7);
+    controls.target.set(0, 1.05, -1.3);
+    controls.update();
+  }
+}
+
+/* ================= الواقع الافتراضي ================= */
+if ('xr' in navigator) {
+  const vb = VRButton.createButton(renderer);
+  $('vrslot').appendChild(vb);
+} else {
+  $('msg').textContent = T[lang].nowebxr;
+  setTimeout(() => { $('msg').style.display = 'none'; }, 6000);
+}
+
+const raycaster = new THREE.Raycaster();
+const tmpM = new THREE.Matrix4();
+function onSelect(e) {
+  const c = e.target;
+  tmpM.identity().extractRotation(c.matrixWorld);
+  raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
+  raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tmpM);
+  const hit = raycaster.intersectObjects(vrButtons, false)[0];
+  if (hit) toggle(hit.object.userData.key);
+}
+
+/* زر القبضة (Grip): امسك العرض كله وحرّكه وأدره مع يدك */
+const grab = { c: null, p0: new THREE.Vector3(), s0: new THREE.Vector3(), yaw0: 0, r0: 0 };
+const eul = new THREE.Euler(0, 0, 0, 'YXZ'), q = new THREE.Quaternion();
+function yawOf(obj) { obj.getWorldQuaternion(q); eul.setFromQuaternion(q, 'YXZ'); return eul.y; }
+for (let i = 0; i < 2; i++) {
+  const c = renderer.xr.getController(i);
+  c.addEventListener('selectstart', onSelect);
+  c.addEventListener('squeezestart', () => {
+    grab.c = c;
+    c.getWorldPosition(grab.p0);
+    grab.s0.copy(stage.position);
+    grab.yaw0 = yawOf(c);
+    grab.r0 = stage.rotation.y;
+  });
+  c.addEventListener('squeezeend', () => { if (grab.c === c) grab.c = null; });
+  const ray = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1.2)]),
+    new THREE.LineBasicMaterial({ color: 0xffc200 })
+  );
+  c.add(ray);
+  scene.add(c);
+}
+renderer.xr.addEventListener('sessionstart', () => setTimeout(recenter, 300));
+
+/* اللمس أو الفأرة على أزرار المشهد (خارج النظارة) */
+const down = { x: 0, y: 0 };
+const ndc = new THREE.Vector2();
+renderer.domElement.addEventListener('pointerdown', e => { down.x = e.clientX; down.y = e.clientY; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (renderer.xr.isPresenting) return;
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) return;   // كان سحباً لا ضغطة
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = raycaster.intersectObjects(vrButtons, false)[0];
+  if (hit) toggle(hit.object.userData.key);
+});
+
+/* العصا اليمنى تدوّر المجسم، والعصا اليسرى تكبّره وتصغّره */
+let last = performance.now();
+const gp = new THREE.Vector3();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const session = renderer.xr.getSession();
+  if (session) {
+    for (const src of session.inputSources) {
+      const pad = src.gamepad;
+      if (!pad || pad.axes.length < 4) continue;
+      const x = pad.axes[2], y = pad.axes[3];
+      if (src.handedness === 'right' && Math.abs(x) > 0.15) model.rotation.y += x * dt * 1.6;
+      if (src.handedness === 'left' && Math.abs(y) > 0.15) {
+        model.scale.setScalar(THREE.MathUtils.clamp(model.scale.x - y * dt * 0.8, 0.5, 2.2));
+      }
+    }
+    if (grab.c) {
+      grab.c.getWorldPosition(gp);
+      stage.position.copy(grab.s0).add(gp.sub(grab.p0));
+      stage.rotation.y = grab.r0 + (yawOf(grab.c) - grab.yaw0);
+    }
+  } else {
+    controls.update();
+  }
+  layoutLabels();
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(frame);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+refreshAll();
+</script>
+</body>
+</html>

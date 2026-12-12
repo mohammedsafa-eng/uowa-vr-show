@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>فحص ملفات العرض</title>
+  <meta name="claude:search" content="A read-only checklist page for the VR show project. It opens the settings file, logo, program files and the anatomy model, and lists in Arabic what is fine and what is missing or broken, such as missing model layers or too many triangles.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../css/show.css">
+  <style>
+    body { overflow: auto; padding: 16px; }
+    main { max-width: 760px; margin: 0 auto; }
+    h1 { color: var(--gold); font-size: 1.4rem; margin: 0 0 6px; }
+    .summary { padding: 12px 14px; border-radius: 10px; margin: 12px 0 16px; font-weight: 700; }
+    .ok-all { background: #12452a; border: 2px solid #3ccf7e; }
+    .bad-all { background: #4a1616; border: 2px solid #ff6b6b; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.12); line-height: 1.5; }
+    .ok::before { content: '✓ '; color: #3ccf7e; font-weight: 700; }
+    .bad::before { content: '✗ '; color: #ff6b6b; font-weight: 700; }
+    .warn::before { content: '⚠ '; color: var(--gold); font-weight: 700; }
+    code { direction: ltr; unicode-bidi: embed; background: rgba(255,255,255,0.1); padding: 0 4px; border-radius: 4px; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/examples/jsm/" } }
+  </script>
+</head>
+<body>
+<main>
+  <h1>فحص ملفات العرض</h1>
+  <p>افتح هذه الصفحة بعد أي استبدال (النموذج، الشعار، النصوص). لا تغيّر أي ملف؛ تقرأ فقط.</p>
+  <div id="summary" class="summary">جارٍ الفحص…</div>
+  <ul id="list"></ul>
+</main>
+
+<script type="module">
+// Read-only checks of the project files. Paths are relative to this tools/ folder.
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const ROOT = '../';
+const list = document.getElementById('list');
+let problems = 0, warnings = 0;
+
+function report(kind, text) {
+  const li = document.createElement('li');
+  li.className = kind;
+  li.textContent = text;
+  list.appendChild(li);
+  if (kind === 'bad') problems++;
+  if (kind === 'warn') warnings++;
+}
+
+async function exists(path) {
+  try { return (await fetch(ROOT + path, { cache: 'no-cache' })).ok; } catch { return false; }
+}
+
+function get(obj, path) {
+  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+
+async function checkConfig() {
+  let config;
+  try {
+    const res = await fetch(ROOT + 'config.json', { cache: 'no-cache' });
+    config = await res.json();
+    report('ok', 'config.json يُقرأ بلا أخطاء.');
+  } catch (e) {
+    report('bad', 'config.json لا يُقرأ — غالباً فاصلة أو علامة تنصيص ناقصة: ' + e.message);
+    return null;
+  }
+  const required = [
+    'delegationName', 'language', 'university.name.ar', 'university.name.en', 'university.logo',
+    'university.colors.navy', 'university.colors.gold', 'texts.welcome.ar', 'texts.welcome.en',
+    'texts.attribution', 'texts.disclaimer.ar', 'texts.disclaimer.en', 'model.file', 'model.layers',
+  ];
+  const missing = required.filter((k) => get(config, k) === undefined);
+  if (missing.length) report('bad', 'حقول ناقصة في config.json: ' + missing.join('، '));
+  else report('ok', 'كل الحقول الأساسية موجودة في config.json.');
+
+  if (!['ar', 'en'].includes(config.language)) report('bad', 'language يجب أن تكون ar أو en.');
+
+  (config.stages || []).forEach((s, i) => {
+    if (!s.id || !(s.duration > 0) || !s.title || !s.title.ar || !s.title.en) {
+      report('bad', `المرحلة ${i + 1} في config.json ناقصة (id أو duration أو title).`);
+    }
+  });
+  const total = (config.stages || []).reduce((t, s) => t + (s.duration || 0), 0);
+  report('ok', `${(config.stages || []).length} مراحل، المدة الكلية ${total} ثانية.`);
+
+  const arKeys = Object.keys(config.ui?.ar || {}), enKeys = Object.keys(config.ui?.en || {});
+  const onlyOne = arKeys.filter((k) => !enKeys.includes(k)).concat(enKeys.filter((k) => !arKeys.includes(k)));
+  if (onlyOne.length) report('bad', 'نصوص الواجهة موجودة بلغة واحدة فقط: ' + onlyOne.join('، '));
+  else report('ok', 'نصوص الواجهة موجودة باللغتين.');
+
+  if (!config.texts?.welcomeMessage?.en) report('warn', 'نص الترحيب الإنجليزي (texts.welcomeMessage.en) فارغ.');
+
+  // texts each stage needs, in both languages
+  const both = (o) => o && typeof o.ar === 'string' && o.ar && typeof o.en === 'string' && o.en;
+  const st = (id) => (config.stages || []).find((s) => s.id === id) || {};
+  const needs = [
+    ['المرحلة 2: texts.reach', both(st('body').texts?.reach)],
+    ['المرحلة 2: texts.modelMissing', both(st('body').texts?.modelMissing)],
+    ['المرحلة 3: captions', (st('heart').captions || []).length && st('heart').captions.every(both)],
+    ['المرحلة 4: intro', both(st('drug').intro)],
+    ['المرحلة 4: waypoints', (st('drug').waypoints || []).length && st('drug').waypoints.every((w) => both(w) && Array.isArray(w.point) && w.point.length === 3)],
+    ['المرحلة 5: texts.colleges و texts.achievements', both(st('closing').texts?.colleges) && both(st('closing').texts?.achievements)],
+    ['texts.thankYou', both(config.texts?.thankYou)],
+    ['الكليات (colleges)', (config.colleges || []).every(both)],
+    ['الإنجازات (achievements)', (config.achievements || []).every(both)],
+  ];
+  const missingTexts = needs.filter(([, ok]) => !ok).map(([name]) => name);
+  if (missingTexts.length) report('bad', 'نصوص ناقصة أو بلغة واحدة: ' + missingTexts.join('، '));
+  else report('ok', 'نصوص المراحل 2–5 والكليات والإنجازات موجودة باللغتين.');
+
+  // numbers that must be positive (a 0 or a typo would break a stage)
+  const positive = [
+    ...(config.stages || []).map((s) => [`stages.${s.id}.duration`, s.duration]),
+    ['body.bodyHeight', st('body').bodyHeight], ['body.distance', st('body').distance], ['body.reachMargin', st('body').reachMargin],
+    ['heart.growSeconds', st('heart').growSeconds], ['heart.roomSize', st('heart').roomSize], ['heart.beatSeconds', st('heart').beatSeconds],
+    ['drug.bodyHeight', st('drug').bodyHeight], ['drug.distance', st('drug').distance], ['drug.travelSeconds', st('drug').travelSeconds],
+    ['closing.bodyHeight', st('closing').bodyHeight], ['closing.distance', st('closing').distance],
+    ['seatedOffset', config.seatedOffset], ['model.maxTriangles', config.model?.maxTriangles],
+  ];
+  const badNumbers = positive.filter(([, v]) => !(typeof v === 'number' && v > 0)).map(([k]) => k);
+  if (badNumbers.length) report('bad', 'أرقام يجب أن تكون أكبر من صفر: ' + badNumbers.join('، '));
+  else report('ok', 'أرقام المراحل (المدد والمسافات والأحجام) سليمة.');
+
+  // stage ids must match a stage file (js/main.js STAGE_BUILDERS); otherwise guests see "not built yet"
+  const BUILT = ['welcome', 'body', 'heart', 'drug', 'closing'];
+  const unknown = (config.stages || []).map((s) => s.id).filter((id) => !BUILT.includes(id));
+  if (unknown.length) report('bad', 'مراحل في config.json بلا ملف (ستظهر «لم تُبنَ بعد»): ' + unknown.join('، '));
+
+  const order = st('body').peelOrder || [];
+  const notShown = (st('drug').showLayers || []).filter((l) => !(config.model?.layers || []).includes(l));
+  if (notShown.length) report('warn', 'المرحلة 4 (showLayers) تطلب طبقات غير مذكورة في model.layers: ' + notShown.join('، '));
+  const notPeeled = (config.model?.layers || []).filter((l) => !order.includes(l));
+  if (notPeeled.length) report('bad', 'طبقات في model.layers غير موجودة في peelOrder للمرحلة 2 (لن تظهر): ' + notPeeled.join('، '));
+
+  // texts still marked as drafts waiting for approval
+  const drafts = [];
+  (function walk(o, path) {
+    if (!o || typeof o !== 'object') return;
+    for (const [k, v] of Object.entries(o)) {
+      if (k === '_todo' || k.endsWith('Todo')) drafts.push(path || 'config');
+      else walk(v, path ? path + '.' + (Array.isArray(o) && v && v.id ? v.id : k) : k);
+    }
+  })(config, '');
+  drafts.forEach((p) => report('warn', 'نص مسودة ينتظر الاعتماد: ' + p));
+  return config;
+}
+
+async function checkFiles(config) {
+  const files = [
+    'index.html', 'explore.html', 'sw.js', 'css/show.css', 'js/main.js',
+    'js/core/world.js', 'js/core/text.js', 'js/core/sequencer.js', 'js/core/xrInput.js', 'js/core/model.js',
+    'js/stages/stage1-welcome.js', 'js/stages/stage2-body.js', 'js/stages/stage3-heart.js',
+    'js/stages/stage4-drug.js', 'js/stages/stage5-closing.js', 'js/stages/stage-placeholder.js',
+    'assets/fonts/cairo-arabic-wght-normal.woff2', 'assets/fonts/cairo-latin-wght-normal.woff2',
+    'vendor/three/build/three.module.js', 'vendor/three/examples/jsm/loaders/GLTFLoader.js',
+  ];
+  const results = await Promise.all(files.map(exists));
+  const lost = files.filter((f, i) => !results[i]);
+  if (lost.length) lost.forEach((f) => report('bad', 'ملف مفقود: ' + f));
+  else report('ok', `كل ملفات البرنامج موجودة (${files.length} ملفاً).`);
+
+  if (config) {
+    await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => { report('ok', `الشعار يُفتح (${img.width}×${img.height}).`); resolve(); };
+      img.onerror = () => { report('bad', 'الشعار لا يُفتح: ' + config.university.logo); resolve(); };
+      img.src = ROOT + config.university.logo;
+    });
+  }
+}
+
+async function checkModel(config) {
+  if (!config) return;
+  const file = config.model.file;
+  let base64;
+  try {
+    base64 = (await import(ROOT + file)).default;
+    if (typeof base64 !== 'string' || base64.length < 100) throw new Error('export default ليس نصاً');
+  } catch (e) {
+    report('bad', `النموذج غير موجود أو تالف: ${file} (${e.message})`);
+    return;
+  }
+  const bin = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer;
+  await new Promise((resolve) => {
+    new GLTFLoader().parse(bin, '', (gltf) => {
+      const found = {};
+      let tris = 0;
+      const names = {};
+      gltf.scene.children.forEach((node) => {
+        const layer = node.name.split('__')[0];
+        found[layer] = (found[layer] || 0) + 1;
+        (names[layer] = names[layer] || []).push(node.name.split('__').slice(1).join('__'));
+      });
+      Object.entries(names).forEach(([l, list]) => report('ok', `أسماء أجزاء ${l}: ${list.slice(0, 30).join('، ')}${list.length > 30 ? '…' : ''}`));
+      const heart = String((config.stages || []).find((s) => s.id === 'heart')?.heartPart || 'heart').toLowerCase();
+      if (gltf.scene.children.some((n) => n.name.toLowerCase().includes(heart))) report('ok', `المرحلة 3: وُجد جزء القلب («${heart}») في النموذج.`);
+      else report('warn', `المرحلة 3: لا يوجد جزء اسمه يحتوي «${heart}» — سيُستعمل شكل قلب مبسّط بدلاً منه (غيّر heartPart إن كان الاسم مختلفاً).`);
+      gltf.scene.traverse((o) => {
+        if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+      });
+      report('ok', `النموذج يُفتح: ${(bin.byteLength / 1048576).toFixed(1)} م.ب.`);
+      const expected = config.model.layers;
+      expected.forEach((l) => {
+        if (found[l]) report('ok', `الطبقة ${l}: ${found[l]} جزءاً.`);
+        else report('bad', `الطبقة ${l} مطلوبة في config.json لكنها غير موجودة في النموذج.`);
+      });
+      Object.keys(found).filter((l) => !expected.includes(l)).forEach((l) => {
+        report('warn', `في النموذج طبقة غير مذكورة في config.json: ${l} (${found[l]} جزءاً) — explore.html يتجاهلها.`);
+      });
+      tris = Math.round(tris) + 5000; // + the hall (about 5,000)
+      if (tris > config.model.maxTriangles) report('bad', `المثلثات ${tris.toLocaleString('en')} أكثر من الحد ${config.model.maxTriangles.toLocaleString('en')} — سيبطئ النظارة.`);
+      else report('ok', `المثلثات مع القاعة ${tris.toLocaleString('en')} (الحد ${config.model.maxTriangles.toLocaleString('en')}).`);
+      resolve();
+    }, (e) => { report('bad', 'ملف النموذج ليس GLB صالحاً: ' + (e.message || e)); resolve(); });
+  });
+}
+
+const config = await checkConfig();
+await checkFiles(config);
+await checkModel(config);
+
+const s = document.getElementById('summary');
+const drafts = [...list.children].filter((li) => li.textContent.startsWith('نص مسودة')).length;
+if (problems === 0) {
+  s.className = 'summary ok-all';
+  s.textContent = (warnings ? `سليم تقنياً، مع ${warnings} تنبيه.` : 'كل شيء سليم ✓')
+    + (drafts ? ` انتبه: ${drafts} نص مسودة يظهر للضيوف ولم يُعتمد بعد.` : '');
+} else {
+  s.className = 'summary bad-all';
+  s.textContent = `توجد ${problems} مشكلة — أصلحها قبل العرض (التفاصيل أدناه).`;
+}
+</script>
+</body>
+</html>
